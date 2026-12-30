@@ -458,4 +458,266 @@ $('theme').onclick=()=>{night=!night;theme();remember('mode',night?'dark':'light
 $('lang').value=Object.hasOwn(strings,pref('lang'))?pref('lang'):'zh-HK'
 night=pref('mode')?pref('mode')==='dark':matchMedia('(prefers-color-scheme: dark)').matches
 language()
-</script></html>
+</script><style>
+#tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:540px){#tabs{grid-template-columns:1fr 1fr}#tabs button{height:36px}}
+.shop main>aside:not(#settings),.shop section>:not(#tabs,#studio),body:not(.shop) :is(#studio,#settings),.shop nav button:nth-child(-n+3),body:not(.shop) nav button:nth-child(n+4){display:none!important}
+#settings{margin-top:68px}#targetSize{min-height:65px}#settings button{min-height:44px}#progress{overflow-wrap:anywhere}#studio>.row{min-height:34px}
+#settings label{display:block;font-weight:600;margin-bottom:12px}
+#settings select{margin-top:5px}
+#settings p{margin:9px 0}
+#workspace{display:grid;place-items:center;background:repeating-conic-gradient(#8881 0 25%,#8882 0 50%) 0/20px 20px;margin:14px 0;padding:16px;border-radius:10px}
+#workspace.over{outline:2px solid #ff602d}
+#dropzone{height:45vh;width:100%;background:transparent;border:2px dashed #8888;font-size:16px;white-space:pre-line;line-height:2}
+#editor{touch-action:none;cursor:grab;max-width:100%;max-height:56vh;box-shadow:0 3px 14px #0002}
+#editor:active{cursor:grabbing}
+#queue{display:grid;gap:5px;margin-top:14px}
+#queue button{display:grid;grid-template-columns:44px 1fr;gap:12px;text-align:left;align-items:center;padding:7px;overflow-wrap:anywhere}
+#queue canvas{width:44px;height:44px;object-fit:contain}
+#queue button[aria-current=true]{border-color:#ff602d;box-shadow:inset 3px 0 #ff602d}
+#queue small{display:block}
+#queue .ok{color:#167454}.night #queue .ok{color:#78deae}
+#queue .warn{color:#995000}.night #queue .warn{color:#ffc476}
+#queue .low{color:#be3030}.night #queue .low{color:#ffa197}
+#compare{width:min(96vw,940px)}
+#split{position:relative;margin:auto;background:#ddd;max-width:100%}
+#split canvas{margin:0}#split img{position:absolute;inset:0;width:100%;height:100%;clip-path:inset(0 0 0 var(--at))}
+#split div{position:absolute;inset:0 auto 0 var(--at);border-left:2px solid #ff602d}
+#compare .row{padding:8px 0;flex-wrap:wrap}
+@media(max-width:850px){#settings{margin-top:12px}#studio{display:flex;flex-direction:column}#queue{max-height:154px;overflow:auto}}
+</style>
+<div id="studio">
+<div class="row"><h1 id="shopTitle"></h1><small id="qty"></small></div>
+<div id="workspace"><button id="dropzone"></button><canvas id="editor" hidden></canvas></div>
+<div class="row"><small id="hint"></small><small id="private"></small></div>
+<div id="queue"></div>
+</div>
+<aside id="settings">
+<label><span></span><select id="kind"><option></option><option></option></select></label>
+<label id="ratioBox"><span></span><select id="ratio"><option>16:9 · 2000 × 1125</option><option></option><option>1:1 · 2000 × 2000</option></select></label>
+<div class="row"><label style="flex:1"><span></span><select id="ext"><option>WebP</option><option>JPG</option><option>PNG</option></select></label><label style="flex:1">DPI<select id="density"><option>72</option><option>300</option></select></label></div>
+<b id="spec"></b><p id="targetSize"></p><hr>
+<div class="row"><b id="zoomLabel"></b><output id="factor"></output></div>
+<input id="zoomShop" type="range" min="1" max="500" style="margin:15px 0">
+<div class="row"><button id="contain"></button><button id="cover"></button></div>
+<hr><button id="single"></button><div class="row" style="margin-top:10px"><button id="discard"></button><button id="purge"></button></div>
+<p id="progress" role="status"></p>
+</aside>
+<dialog id="compare"><div class="row"><button id="closeCompare"></button><button class="accent" id="saveCompare"></button></div><div class="row"><small id="original"></small><small id="result"></small></div><div id="split"><canvas id="raw"></canvas><img id="compressed" alt=""><div></div></div><input id="divider" type="range" value="50"></dialog>
+<input type="file" id="source" multiple hidden accept="image/jpeg,image/png,image/webp,image/avif">
+<script>
+(()=>{
+const studio=$('studio'),settings=$('settings'),cv=$('editor'),list=[],nav=document.querySelector('nav')
+$('tabs').after(studio);document.querySelector('main').append(settings)
+const button=(parent,id)=>{let b=document.createElement('button');parent.append(b);b.id=id;return b}
+const tab=button($('tabs'),'shopTab'),add=button(nav,'importShop'),compare=button(nav,'checkShop'),batch=button(nav,'zipShop')
+batch.className='accent'
+let current,copy,locked=false,gesture,previewURL
+const L={
+'zh-HK':'Shopify 商品圖片|商品主圖及輪播圖|EBC 詳情圖|圖片類別|裁切比例|沿用原比例 · 高度上限 2000|輸出格式|拖入圖片或按一下加入|拖曳調整位置，滾輪縮放|比較|匯出 ZIP|下載所選圖片|全批套用 · 目標 500 KB 以內|圓角 25 px|解析度不足|超過 500 KB|符合規格|壓縮前|壓縮後|處理失敗，請檢查圖片或更換格式|等待檢查|部分圖片超出建議容量或解析度不足，仍要匯出？|無法讀取|簡單圖片可小於 250 KB',
+'zh-CN':'Shopify 商品图片|商品主图和轮播图|EBC 详情图|图片类别|裁剪比例|保持原比例 · 高度上限 2000|输出格式|拖入图片或点击添加|拖动调整位置，滚轮缩放|对比|导出 ZIP|下载所选图片|整批应用 · 目标 500 KB 以内|圆角 25 px|分辨率不足|超过 500 KB|符合规格|压缩前|压缩后|处理失败，请检查图片或更换格式|等待检查|部分图片超过建议大小或分辨率不足，仍要导出？|无法读取|简单图片可小于 250 KB',
+en:'Shopify assets|Product & carousel|EBC image|Image type|Crop ratio|Original · max height 2000|Format|Drop images or click to add|Drag to move, scroll to zoom|Compare|Export ZIP|Download selected|Whole batch · target ≤ 500 KB|25 px corners|Low resolution|Over 500 KB|Ready|Before|After|Processing failed. Check the file or change format.|Pending|Some images exceed 500 KB or need upscaling. Export anyway?|Unreadable|Simple images may be under 250 KB'}
+const shop=()=>document.body.classList.contains('shop'),ebc=()=>$('kind').selectedIndex===1
+function localize(){
+ copy=L[$('lang').value].split('|')
+ const set=(id,v)=>$(id).textContent=v
+ for(const [id,n] of Object.entries({shopTitle:0,hint:8,checkShop:9,zipShop:10,single:11,saveCompare:11,original:17,result:18}))set(id,copy[n])
+ settings.querySelectorAll('label span').forEach((s,i)=>s.textContent=copy[[3,4,6][i]])
+ $('kind')[0].textContent=copy[1];$('kind')[1].textContent=copy[2];$('ratio')[1].textContent=copy[5]
+ set('dropzone','＋\n'+copy[7]+'\nJPG · PNG · WebP · AVIF')
+ for(const [id,n] of Object.entries({importShop:2,private:6,discard:7,contain:9,cover:10,closeCompare:16,zoomLabel:24}))set(id,t[n])
+ set('purge',words[10]);$('divider').ariaLabel=copy[9];$('zoomShop').ariaLabel=t[24]
+ tab.textContent='Shopify';tab.setAttribute('aria-pressed',shop())
+ if(shop()){tabs.forEach(b=>b.setAttribute('aria-pressed',false));document.title=copy[0];refreshShop()}
+}
+tab.onclick=()=>{if(!busy){document.body.classList.add('shop');localize()}}
+tabs.forEach(b=>b.addEventListener('click',()=>{if(!busy){document.body.classList.remove('shop');localize()}}))
+$('lang').addEventListener('change',localize)
+function dims(a){
+ if(!ebc())return [1500,1500]
+ return [2000,[1125,a?Math.max(1,Math.min(2000,Math.round(2000*a.h/a.w))):2000,2000][$('ratio').selectedIndex]]
+}
+function fit(a){const [w,h]=dims(a),r=w/a.w,s=h/a.h;return Math.min(r,s)/Math.max(r,s)}
+function reset(a){a.x=a.y=0;a.z=fit(a);dirty(a)}
+function dirty(a){a.blob=null;a.error=false;a.rev=(a.rev||0)+1}
+function drawShop(a,canvas,img){
+ const [w,h]=dims(a),scale=Math.max(w/a.w,h/a.h)*a.z,W=a.w*scale,H=a.h*scale
+ a.low=scale>1.00001
+ const bound=(x,m)=>Math.sign(x)*Math.min(Math.abs(x),Math.abs(m-1)/2)
+ a.x=bound(a.x,W/w);a.y=bound(a.y,H/h)
+ canvas.width=w;canvas.height=h
+ const c=canvas.getContext('2d');c.imageSmoothingQuality='high'
+ if($('ext').value==='JPG'){c.fillStyle='#fff';c.fillRect(0,0,w,h)}
+ if(ebc()){c.beginPath();c.roundRect(0,0,w,h,25);c.clip()}
+ c.drawImage(img,(w-W)/2+w*a.x,(h-H)/2+h*a.y,W,H)
+}
+const kb=b=>(b.size/1000).toFixed(1)+' KB'
+function report(a){
+ const over=a.blob?.size>500000
+ a.info.className=!a.error&&!a.blob?'':a.error||a.low?'low':over?'warn':a.blob?'ok':''
+ a.info.textContent=a.w+' × '+a.h+' · '+kb(a.file)+' → '+dims(a).join(' × ')+' · '+(a.error?copy[19]:a.blob?kb(a.blob)+' · '+([a.low&&copy[14],over&&copy[15]].filter(Boolean).join(' · ')||copy[16]):copy[20])
+}
+function refreshShop(){
+ const a=current
+ $('ratioBox').style.display=ebc()?'':'none'
+ $('density').disabled=!ebc();$('ext')[2].disabled=ebc()
+ $('spec').textContent=dims(a).join(' × ')+' px'+(ebc()?' · '+copy[13]:'')
+ $('targetSize').textContent=copy[12]+' · '+copy[23]
+ $('qty').textContent=(list.indexOf(a)+1)+' / '+list.length
+ cv.hidden=!a;$('dropzone').hidden=!!a
+ for(const el of [compare,batch,$('single'),$('discard'),$('purge'),$('contain'),$('cover'),$('zoomShop')])el.disabled=!a
+ $('factor').textContent=a?Math.round(a.z*100)+'%':'—'
+ $('zoomShop').value=(a?.z||1)*100
+ if(a)drawShop(a,cv,a.thumb)
+ for(const item of list){item.btn.setAttribute('aria-current',item===a);report(item)}
+ schedule()
+}
+for(const id of ['kind','ratio','ext','density'])$(id).onchange=()=>{
+ if(!ebc())$('density').selectedIndex=0
+ if(ebc()&&$('ext').selectedIndex===2)$('ext').selectedIndex=0
+ list.forEach(id==='kind'||id==='ratio'?reset:dirty);refreshShop()
+}
+function magnify(z,center=false){
+ if(!current||locked)return
+ const a=current,r=center?0:z/a.z
+ a.x*=r;a.y*=r;a.z=z;dirty(a);refreshShop()
+}
+$('zoomShop').oninput=e=>magnify(+e.target.value/100)
+$('contain').onclick=()=>magnify(fit(current),true)
+$('cover').onclick=cv.ondblclick=()=>magnify(1,true)
+cv.onwheel=e=>{e.preventDefault();magnify(Math.min(5,Math.max(.01,current.z*Math.exp(-e.deltaY*.002))))}
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);gesture=[e.clientX,e.clientY,current.x,current.y]}
+cv.onlostpointercapture=()=>gesture=null
+cv.onpointermove=e=>{if(!gesture||locked)return
+ const [x,y,u,v]=gesture
+ current.x=u+(e.clientX-x)/cv.clientWidth;current.y=v+(e.clientY-y)/cv.clientHeight;dirty(current);refreshShop()}
+$('discard').onclick=()=>{const i=list.indexOf(current);current.btn.remove();list.splice(i,1);current=list[i]||list[i-1];refreshShop()}
+$('purge').onclick=()=>{if(confirm(words[11])){list.length=0;current=null;$('queue').replaceChildren();refreshShop()}}
+function lock(flag){busy=locked=flag;document.querySelector('main').inert=nav.inert=flag}
+async function importFiles(files){
+ if(locked||!files.length)return
+ lock(true);let first,errors=[]
+ try{for(const f of files){
+ try{
+ if(!/^image\/(jpeg|webp|png|avif)$/.test(f.type))throw Error()
+ const img=await createImageBitmap(f),w=img.width,h=img.height,r=Math.min(1,1300/Math.max(w,h)),thumb=document.createElement('canvas')
+ thumb.width=Math.max(1,Math.round(w*r));thumb.height=Math.max(1,Math.round(h*r));thumb.getContext('2d').drawImage(img,0,0,thumb.width,thumb.height);img.close()
+ const btn=document.createElement('button'),info=document.createElement('small'),label=document.createElement('span'),mini=document.createElement('canvas')
+ mini.width=90;mini.height=90;const k=90/Math.max(w,h);mini.getContext('2d').drawImage(thumb,(90-w*k)/2,(90-h*k)/2,w*k,h*k)
+ label.textContent=f.name;label.append(info);btn.append(mini,label);$('queue').append(btn)
+ const a={file:f,w,h,thumb,btn,info};reset(a);list.push(a);first??=a;btn.onclick=()=>{current=a;refreshShop()}
+ $('qty').textContent=list.length+' …'
+ }catch{errors.push(f.name)}
+ }}finally{current=first||current;lock(false);refreshShop();$('progress').textContent=errors.length?copy[22]+' · '+errors.join(', '):''}
+}
+add.onclick=$('dropzone').onclick=()=>{$('source').value='';$('source').click()}
+$('source').onchange=e=>importFiles([...e.target.files])
+window.addEventListener('drop',e=>{if(shop())importFiles([...e.dataTransfer.files])})
+const bytes=(...a)=>new Uint8Array(a),ascii=s=>new TextEncoder().encode(s)
+const le=n=>bytes(n,n>>8,n>>16,n>>24),short=n=>le(n).slice(0,2),be=n=>le(n).reverse()
+const crcTable=Array.from({length:256},(_,v)=>{for(let j=0;j<8;j++)v=(v>>>1)^((v&1)?0xedb88320:0);return v})
+function crc(data){let v=-1;for(const n of data)v=(v>>>8)^crcTable[(v^n)&255];return ~v}
+async function density(blob,w,h,d){
+ const data=new Uint8Array(await blob.arrayBuffer()),type=blob.type,wrap=(...p)=>new Blob(p,{type})
+ if(type==='image/jpeg'){
+ const jfif=bytes(255,224,0,16,74,70,73,70,0,1,1,1,d>>8,d,d>>8,d,0,0)
+ return wrap(data.slice(0,2),jfif,data.slice(data[3]===224?4+256*data[4]+data[5]:2))
+ }
+ if(type==='image/png'){
+ const m=be(Math.round(d/.0254)),chunk=bytes(...ascii('pHYs'),...m,...m,1)
+ let parts=[data.slice(0,33),be(9),chunk,be(crc(chunk))]
+ for(let i=33;i<data.length;){const end=i+12+new DataView(data.buffer).getUint32(i)
+ if(String.fromCharCode(...data.slice(i+4,i+8))!=='pHYs')parts.push(data.slice(i,end));i=end}
+ return wrap(...parts)
+ }
+ const ex=bytes(73,73,42,0,8,0,0,0,3,0,...[282,283].flatMap((tag,i)=>[...short(tag),5,0,1,0,0,0,...le(50+8*i)]),40,1,3,0,1,0,0,0,2,0,0,0,0,0,0,0,...le(d),...le(1),...le(d),...le(1))
+ let chunks=data.slice(12),tag=String.fromCharCode(...chunks.slice(0,4)),extra=[]
+ if(tag==='VP8X')chunks[8]|=8
+ else extra=[ascii('VP8X'),le(10),bytes(8|(tag==='VP8L'&&(chunks[12]&16)?16:0),0,0,0),le(w-1).slice(0,3),le(h-1).slice(0,3)]
+ const payload=wrap(ascii('WEBP'),...extra,chunks,ascii('EXIF'),le(ex.length),ex)
+ return wrap(ascii('RIFF'),le(payload.size),payload)
+}
+async function raster(a,c){
+ const img=await createImageBitmap(a.file)
+ try{drawShop(a,c,img)}finally{img.close()}
+}
+async function encode(a){
+ const rev=a.rev,c=document.createElement('canvas')
+ await raster(a,c)
+ if(a.rev!==rev)return
+ const type=['image/webp','image/jpeg','image/png'][$('ext').selectedIndex],dpi=+$('density').value
+ const pack=q=>new Promise((resolve,reject)=>c.toBlob(b=>b?.type===type?resolve(b):reject(Error()),type,q/100))
+ let best=await pack(96)
+ if(type!=='image/png'&&best.size>499900){
+ let lo=35,hi=95,pass
+ while(lo<=hi&&rev===a.rev){
+ const mid=(lo+hi)>>1,b=await pack(mid)
+ if(b.size<best.size)best=b
+ if(b.size<=499900){pass=b;lo=mid+1}else hi=mid-1
+ }
+ best=pass||best
+ }
+ const result=await density(best,c.width,c.height,dpi)
+ if(a.rev===rev)a.blob=result
+}
+let work,delay
+function schedule(){clearTimeout(delay);delay=setTimeout(()=>{if(!locked)run()},300)}
+async function run(){
+ if(work)return work
+ work=(async()=>{
+ const pending=a=>a&&!a.error&&!a.blob
+ while(list.some(pending)){
+ const a=pending(current)?current:list.find(pending),rev=a.rev
+ try{await encode(a)}catch{if(rev===a.rev)a.error=true}
+ report(a)
+ }
+ })()
+ try{await work}finally{work=null}
+}
+function filename(a){return (a.file.name.replace(/\.[^.]*$/,'').replace(/[\\/:*?"<>|]/g,'_')||'image')+'.'+$('ext').value.toLowerCase()}
+async function zip(){
+ let offset=0,files=[],directory=[],used=new Set()
+ for(const a of list){
+ let name=filename(a),n=1
+ while(used.has(name.toLowerCase()))name=filename(a).replace(/\.[^.]+$/,x=>' ('+(++n)+')'+x)
+ used.add(name.toLowerCase())
+ const path=ascii(name),size=a.blob.size,common=bytes(...short(20),...short(2048),...le(0),...short(33),...le(crc(new Uint8Array(await a.blob.arrayBuffer()))),...le(size),...le(size),...short(path.length),0,0)
+ files.push(le(0x04034b50),common,path,a.blob)
+ directory.push(le(0x02014b50),short(20),common,new Uint8Array(10),le(offset),path)
+ offset+=30+path.length+size
+ }
+ const dir=new Blob(directory)
+ if(list.length>=65535||offset+dir.size>=4294967295)throw Error()
+ return new Blob([...files,dir,le(0x06054b50),le(0),short(list.length),short(list.length),le(dir.size),le(offset),short(0)],{type:'application/zip'})
+}
+async function action(kind){
+ if(locked||!current)return
+ lock(true);$('progress').textContent='…'
+ try{
+ await run()
+ const group=kind==='zip'?list:[current]
+ if(group.some(a=>!a.blob))throw Error()
+ if(kind==='compare'){
+ await raster(current,$('raw'))
+ previewURL=URL.createObjectURL(current.blob);$('compressed').src=previewURL;await $('compressed').decode()
+ $('original').textContent=copy[17]+' · '+kb(current.file)
+ $('result').textContent=copy[18]+' · '+kb(current.blob)
+ $('split').style.width='min(100%, '+65*$('raw').width/$('raw').height+'vh)'
+ $('divider').value=50;$('divider').oninput();$('compare').showModal()
+ }else if(!group.some(a=>a.low||a.blob.size>500000)||confirm(copy[21])){
+ if(kind==='zip')sendFile(await zip(),'Shopify.zip')
+ else sendFile(current.blob,filename(current))
+ }
+ $('progress').textContent=''
+ }catch{msg(copy[19]);$('progress').textContent=copy[19]}
+ finally{lock(false)}
+}
+$('divider').oninput=()=>$('split').style.setProperty('--at',$('divider').value+'%')
+$('compare').onclose=()=>URL.revokeObjectURL(previewURL)
+$('closeCompare').onclick=()=>$('compare').close()
+$('saveCompare').onclick=()=>{$('compare').close();action('one')}
+$('single').onclick=()=>action('one');compare.onclick=()=>action('compare');batch.onclick=()=>action('zip')
+localize()
+})()
+</script>
+</html>
