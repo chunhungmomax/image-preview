@@ -386,6 +386,7 @@ function ready(){
 }
 
 function select(i){
+ queueMicrotask(()=>window.syncNames?.())
  active=i;if(!mode){let {W,H}=gridSize();$('size').textContent='PNG · '+W+' × '+H+' px'}
  if(mode===2)return updateSheet();const a=items[i]
  cells.forEach((b,j)=>b.classList.toggle('active',i===j))
@@ -440,13 +441,12 @@ function render(blank=false){
 async function save(blank){
  if(!ready())return
  if(mode){
- const filename=mode===2?'A4-1920.jpg':items.every(Boolean)?'Hero-Secondary-1920.jpg':items[0]?'Hero-1920.jpg':'Secondary-1920.jpg'
- const suffix=['','-Landscape','-Portrait','-Square-H','-Square-V'][layoutIndex]
- try{sendFile(await jpg(render()),mode===1?filename.replace('.jpg',suffix+'.jpg'):filename)}catch{msg(t[28])}
+ const filename=layoutFilename()
+ try{sendFile(await jpg(render()),filename)}catch{msg(t[28])}
  return
  }
  if(busy)return msg(t[26])
- const cv=render(blank),filename=($('lang').value==='zh-CN'?(blank?'空白模板':'六格拼图'):(blank?'Content-image-reference':'Preview'))+'-1920.png'
+ const cv=render(blank),filename=!blank?layoutFilename():($('lang').value==='zh-CN'?(blank?'空白模板':'六格拼图'):(blank?'Content-image-reference':'Preview'))+'-1920.png'
  cv.toBlob(blob=>{if(!blob)return msg(t[28])
  const link=document.createElement('a');link.download=filename;link.href=URL.createObjectURL(blob);link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)})
 }
@@ -505,6 +505,39 @@ language()
 </aside>
 <dialog id="compare"><div class="row"><button id="closeCompare"></button><button class="accent" id="saveCompare"></button></div><div class="row"><small id="original"></small><small id="result"></small></div><div id="split"><canvas id="raw"></canvas><img id="compressed" alt=""><div></div></div><input id="divider" type="range" value="50"></dialog>
 <input type="file" id="source" multiple hidden accept="image/jpeg,image/png,image/webp,image/avif">
+<style>
+#naming{width:min(92%,calc(300px + 117vh),1380px);margin:16px auto 0;border:1px solid #8885;background:white;border-radius:10px}
+.night #naming{background:#232526}
+#naming summary{cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:16px;padding:12px 16px;min-height:48px}
+#naming summary::-webkit-details-marker{display:none}
+#naming summary:after{content:'＋';color:#ef5725;font-size:18px}
+#naming[open] summary:after{content:'−'}
+#namePreview{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font:600 13px monospace}
+#nameOptions{display:grid;grid-template-columns:1.5fr 1.4fr 1fr 1fr .8fr .8fr;gap:10px;padding:12px 16px;border-top:1px solid #8884}
+#naming input,#naming select{font:14px system-ui;height:38px;padding:6px 9px;background:transparent;color:inherit;border:1px solid #8887;border-radius:6px;min-width:0}
+#naming label{display:grid;gap:5px;font-weight:600;font-size:13px;min-width:0}
+#naming input:focus{outline:2px solid #ff602d}
+#nameHelp{margin:0 16px;min-height:25px}
+#edits{max-height:228px;overflow:auto;padding:0 16px}
+#edits label{grid-template-columns:minmax(0,1fr) minmax(0,2fr) 58px;align-items:center;margin:7px 0}
+#edits small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#edits output{font-size:12px}
+#naming input:disabled{opacity:.45}
+@media(max-width:940px){#nameOptions{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:620px){#nameOptions{grid-template-columns:1fr 1fr}#edits label{grid-template-columns:1fr 52px}#edits small{grid-column:1/-1}#naming summary{gap:8px}}
+</style>
+<details id="naming">
+<summary><b id="nameTitle"></b><span id="namePreview"></span></summary>
+<div id="nameOptions">
+<label><span></span><select id="nStyle"><option value="auto"></option><option value="old"></option></select></label>
+<label><span>SKU</span><input id="nSKU" maxlength="50" autocomplete="off"></label>
+<label><span></span><input id="nPre" maxlength="40" placeholder="HK"></label>
+<label><span></span><input id="nPost" maxlength="40" placeholder="EN"></label>
+<label><span></span><input id="nVer" type="number" min="1" max="999" value="1"></label>
+<label><span></span><input id="nStart" type="number" min="1" max="9999" value="1"></label>
+</div>
+<p id="nameHelp"></p><div id="edits"></div>
+</details>
 <script>
 (()=>{
 const studio=$('studio'),settings=$('settings'),cv=$('editor'),list=[],nav=document.querySelector('nav')
@@ -528,7 +561,7 @@ function localize(){
  for(const [id,n] of Object.entries({importShop:2,private:6,discard:7,contain:9,cover:10,closeCompare:16,zoomLabel:24}))set(id,t[n])
  set('purge',words[10]);$('divider').ariaLabel=copy[9];$('zoomShop').ariaLabel=t[24]
  tab.textContent='Shopify';tab.setAttribute('aria-pressed',shop())
- if(shop()){tabs.forEach(b=>b.setAttribute('aria-pressed',false));document.title=copy[0];refreshShop()}
+ queueMicrotask(()=>window.syncNames?.());if(shop()){tabs.forEach(b=>b.setAttribute('aria-pressed',false));document.title=copy[0];refreshShop()}
 }
 tab.onclick=()=>{if(!busy){document.body.classList.add('shop');localize()}}
 tabs.forEach(b=>b.addEventListener('click',()=>{if(!busy){document.body.classList.remove('shop');localize()}}))
@@ -558,6 +591,7 @@ function report(a){
  a.info.textContent=a.w+' × '+a.h+' · '+kb(a.file)+' → '+dims(a).join(' × ')+' · '+(a.error?copy[19]:a.blob?kb(a.blob)+' · '+([a.low&&copy[14],over&&copy[15]].filter(Boolean).join(' · ')||copy[16]):copy[20])
 }
 function refreshShop(){
+ queueMicrotask(()=>window.syncNames?.())
  const a=current
  $('ratioBox').style.display=ebc()?'':'none'
  $('density').disabled=!ebc();$('ext')[2].disabled=ebc()
@@ -593,7 +627,7 @@ cv.onpointermove=e=>{if(!gesture||locked)return
  current.x=u+(e.clientX-x)/cv.clientWidth;current.y=v+(e.clientY-y)/cv.clientHeight;dirty(current);refreshShop()}
 $('discard').onclick=()=>{const i=list.indexOf(current);current.btn.remove();list.splice(i,1);current=list[i]||list[i-1];refreshShop()}
 $('purge').onclick=()=>{if(confirm(words[11])){list.length=0;current=null;$('queue').replaceChildren();refreshShop()}}
-function lock(flag){busy=locked=flag;document.querySelector('main').inert=nav.inert=flag}
+function lock(flag){panel.inert=busy=locked=flag;document.querySelector('main').inert=nav.inert=flag}
 async function importFiles(files){
  if(locked||!files.length)return
  lock(true);let first,errors=[]
@@ -674,13 +708,111 @@ async function run(){
  })()
  try{await work}finally{work=null}
 }
-function filename(a){return (a.file.name.replace(/\.[^.]*$/,'').replace(/[\\/:*?"<>|]/g,'_')||'image')+'.'+$('ext').value.toLowerCase()}
+const panel=$('naming'),opts=$('nameOptions'),edits=$('edits')
+document.querySelector('header').after(panel)
+const captions={
+'zh-HK':'檔案命名|命名方式|自動命名|沿用原名／預設|前綴|後綴|預覽版本|起始編號|自動識別|混合型號|輸入 SKU 會套用至全部模式。可直接修改下方檔名，清空即可還原。|未識別 SKU，將沿用原名或預設檔名。|各型號首張為主圖，其後為輪播圖。|壓縮檔|輸出檔名|保留原檔名，合併圖片沿用原有預設名稱。',
+'zh-CN':'文件命名|命名方式|自动命名|沿用原名／默认|前缀|后缀|预览版本|起始编号|自动识别|混合型号|输入 SKU 会应用到所有模式。可直接修改下方文件名，清空即可还原。|未识别 SKU，将沿用原名或默认文件名。|各型号首张为主图，之后为轮播图。|压缩包|输出文件名|保留原文件名，合并图片沿用原有默认名称。',
+en:'File naming|Naming|Automatic|Original / default|Prefix|Suffix|Preview ver.|Start no.|Auto detect|Mixed SKUs|SKU applies to all modes. Edit names below or clear to reset.|Unknown SKU uses the original or default name.|First per SKU is Hero, then Carousel.|ZIP archive|Output name|Keep source names and default layout names.'
+}
+const fields=['nStyle','nPre','nPost','nVer','nStart']
+for(const id of fields){const value=pref(id);if(value!==null&&value!==undefined&&value!=='')$(id).value=value}
+if(!$('nStyle').value)$('nStyle').value='auto'
+const number=id=>Math.min(+$(id).max,Math.max(1,Math.floor(+$(id).value)||1))
+const clean=s=>s.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g,'_').trim().replace(/^\.+|[. ]+$/g,'')
+function safe(s){
+ s=clean(s)||'image'
+ if(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(s))s='_'+s
+ while(ascii(s).length>210)s=Array.from(s).slice(0,-1).join('')
+ return s.trim().replace(/[. ]+$/,'')||'image'
+}
+function detect(file){
+ const parts=file.replace(/\.[^.]*$/,'').toUpperCase().split(/[^A-Z0-9]+/)
+ return parts.find(s=>/^[A-Z]{1,5}\d{1,5}[A-Z0-9]{0,9}$/.test(s)&&!/^(IMG|DSC|DSCF|PXL|EBC|HERO|SHOT|PAGE|PIC|V|A4$|VER|EDIT)\d*/.test(s))||''
+}
+const pad=n=>String(n).padStart(2,'0'),join=(...s)=>s.filter(Boolean).join('_')
+const changed=new Map(),ids=new WeakMap()
+let serial=0,signature,rows=[]
+function uid(a){if(!ids.has(a))ids.set(a,++serial);return ids.get(a)}
+function legacy(){
+ if(!mode)return ($('lang').value==='zh-CN'?'六格拼图':'Preview')+'-1920'
+ if(mode===2)return 'A4-1920'
+ return (items.every(Boolean)?'Hero-Secondary':items[0]?'Hero':'Secondary')+'-1920'+['','-Landscape','-Portrait','-Square-H','-Square-V'][layoutIndex]
+}
+function buildNames(){
+ const S=shop(),auto=$('nStyle').value==='auto',manual=clean($('nSKU').value),photos=S?list:items.filter(Boolean)
+ const codes=photos.map(a=>detect(S?a.file.name:a.name)),unique=[...new Set(codes.filter(Boolean))]
+ const mixed=unique.length>1,common=manual||(!mixed&&codes.every(Boolean)&&unique[0])||''
+ const pre=clean($('nPre').value),post=clean($('nPost').value),version='v'+pad(number('nVer')),start=number('nStart')
+ const text=captions[$('lang').value].split('|'),result=[],counts=new Map()
+ const named=(...v)=>join(pre,...v,post)
+ function push(key,label,base,ext,a){
+  result.push({key:auto+'|'+key+'|'+base,label,base:safe(base),ext,a})
+ }
+ if(S){
+ const ext='.'+$('ext').value.toLowerCase()
+ photos.forEach((a,i)=>{
+ const sku=manual||codes[i],n=counts.get(sku)||0
+ counts.set(sku,n+1)
+ const source=a.file.name.replace(/\.[^.]*$/,'')
+ const type=ebc()?'EBC':n?'Carousel':'Hero'
+ push('p'+uid(a)+'-'+$('kind').selectedIndex,a.file.name,!auto?source:sku?named(sku,type,pad(start+n)):named(source),ext,a)
+ })
+ push('zip'+$('kind').selectedIndex,text[13],auto?named(common,'Shopify'):'Shopify','.zip')
+ }else{
+ const type=!mode?'Content_Preview':mode===2?'ContactSheet':items.every(Boolean)?'Hero_Secondary':items[1]?'Secondary':'Hero'
+ push('b'+mode+'-'+photos.map(uid).join(','),text[14],!auto?legacy():common?join(named(common,type),version):named(legacy()),mode?'.jpg':'.png')
+ }
+ const used=new Set()
+ for(const row of result){
+ let base=safe(changed.get(row.key)||row.base),name=base,n=1
+ while(used.has((name+row.ext).toLowerCase()))name=base+' ('+(++n)+')'
+ used.add((name+row.ext).toLowerCase());row.stem=name;row.name=name+row.ext
+ }
+ return {result,text,common,mixed,auto,S,unknown:!manual&&(!common&&(!S||codes.includes('')))}
+}
+function updateNames(force=false){
+ const {result,text,common,mixed,auto,S,unknown}=buildNames()
+ rows=result
+ const preview=(S&&rows.find(r=>r.a===current)||rows[0]).name
+ $('namePreview').textContent=preview;$('namePreview').title=preview
+ $('nameTitle').textContent=text[0]
+ const key=JSON.stringify([text[0],S,auto,common,mixed,unknown,ebc(),rows.map(r=>[r.key,r.ext,r.label])])
+ if(!force&&key===signature)return
+ signature=key
+ opts.querySelectorAll('span').forEach((s,i)=>s.textContent=i===1?'SKU':text[[1,0,4,5,6,7][i]])
+ $('nStyle')[0].textContent=text[2];$('nStyle')[1].textContent=text[3]
+ $('nSKU').placeholder=common||(mixed?text[9]:text[8])
+ for(const id of ['nSKU','nPre','nPost','nStart','nVer'])$(id).disabled=!auto||id==='nStart'&&!S||id==='nVer'&&S
+ $('nameHelp').textContent=!auto?text[15]:[text[10],unknown&&text[11],S&&!ebc()&&text[12]].filter(Boolean).join(' ')
+ edits.replaceChildren(...rows.map((row,i)=>{
+ const label=document.createElement('label'),source=document.createElement('small'),input=document.createElement('input'),ext=document.createElement('output')
+ source.textContent=source.title=row.label;input.value=row.stem;input.maxLength=210;input.spellcheck=false;input.placeholder=row.base;ext.textContent=row.ext
+ input.oninput=()=>{
+ let value=clean(input.value)
+ if(value.toLowerCase().endsWith(row.ext))value=value.slice(0,-row.ext.length)
+ if(value)changed.set(row.key,value);else changed.delete(row.key)
+ updateNames()
+ }
+ input.onblur=()=>{updateNames();[...edits.querySelectorAll('input')].forEach((el,j)=>el.value=rows[j].stem)}
+ label.append(source,input,ext);return label
+ }))
+}
+opts.oninput=e=>{
+ const id=e.target.id
+ if(id!=='nSKU')remember(id,e.target.type==='number'?String(number(id)):e.target.value)
+ updateNames()
+}
+opts.onchange=e=>{if(e.target.type==='number')e.target.value=number(e.target.id);opts.oninput(e)}
+window.layoutFilename=()=>buildNames().result[0].name
+window.syncNames=()=>updateNames()
+function filename(a){return buildNames().result.find(r=>r.a===a).name}
+updateNames()
 async function zip(){
- let offset=0,files=[],directory=[],used=new Set()
- for(const a of list){
- let name=filename(a),n=1
- while(used.has(name.toLowerCase()))name=filename(a).replace(/\.[^.]+$/,x=>' ('+(++n)+')'+x)
- used.add(name.toLowerCase())
+ let offset=0,files=[],directory=[]
+ const outputs=buildNames().result
+ for(const [i,a] of list.entries()){
+ const name=outputs[i].name
  const path=ascii(name),size=a.blob.size,common=bytes(...short(20),...short(2048),...le(0),...short(33),...le(crc(new Uint8Array(await a.blob.arrayBuffer()))),...le(size),...le(size),...short(path.length),0,0)
  files.push(le(0x04034b50),common,path,a.blob)
  directory.push(le(0x02014b50),short(20),common,new Uint8Array(10),le(offset),path)
@@ -705,7 +837,7 @@ async function action(kind){
  $('split').style.width='min(100%, '+65*$('raw').width/$('raw').height+'vh)'
  $('divider').value=50;$('divider').oninput();$('compare').showModal()
  }else if(!group.some(a=>a.low||a.blob.size>500000)||confirm(copy[21])){
- if(kind==='zip')sendFile(await zip(),'Shopify.zip')
+ if(kind==='zip')sendFile(await zip(),filename(undefined))
  else sendFile(current.blob,filename(current))
  }
  $('progress').textContent=''
